@@ -90,3 +90,7 @@ $('copy').onclick = async () => {
   if (!t) return say('先に変換してください', false);
   try { await navigator.clipboard.writeText(t); say('コピーしました', true); }
   catch { $('out').select(); document.execCommand('copy'); say('コピーしました', true); }
+};
+</script>
+</body>
+</html>

@@ -55,14 +55,14 @@ $('run').onclick = () => {
   const newId = $('uid').value.trim();
   const newUrl = $('url').value.trim();
 
-  if (!css) return say('CSSを貼ってくれ', false);
-  if (!/^\d{17,20}$/.test(newId)) return say('ユーザーIDは17〜20桁の数字で入れてくれ', false);
-  if (!/^https?:\/\//.test(newUrl)) return say('画像URLは http(s):// から始めてくれ', false);
-  if (/["\\\s]/.test(newUrl)) return say('画像URLに使えない文字（引用符・空白など）が入ってる', false);
+  if (!css) return say('CSSを貼ってください', false);
+  if (!/^\d{17,20}$/.test(newId)) return say('ユーザーIDは17〜20桁の数字で入れてください', false);
+  if (!/^https?:\/\//.test(newUrl)) return say('画像URLは http(s):// から始めてください', false);
+  if (/["\\\s]/.test(newUrl)) return say('画像URLに使えない文字（引用符・空白など）が入っています', false);
 
   // 古いIDを検出（変数名 or avatars/ 部分から）
   const idMatch = css.match(/--img-(?:stand|mouth)-url-(\d{17,20})/) || css.match(/avatars\/(\d{17,20})/);
-  if (!idMatch) return say('CSSから古いユーザーIDを検出できなかった', false);
+  if (!idMatch) return say('CSSから古いユーザーIDを検出できませんでした', false);
   const oldId = idMatch[1];
 
   // 古い画像URLを検出（--img-stand-url の url("...") 部分）
@@ -77,20 +77,16 @@ $('run').onclick = () => {
       (_, a, b) => a + newUrl + b
     );
   } else {
-    urlNote = '（画像URLの行が見つからなかったからIDだけ置換した）';
+    urlNote = '（画像URLの行が見つからなかったためIDだけ置換しました）';
   }
 
   $('out').value = result;
   const n = css.split(oldId).length - 1;
-  say(`${oldId} → ${newId}：${n}箇所を置換した ${urlNote}`, !urlNote);
+  say(`${oldId} → ${newId}：${n}箇所を置換しました ${urlNote}`, !urlNote);
 };
 
 $('copy').onclick = async () => {
   const t = $('out').value;
-  if (!t) return say('先に変換してくれ', false);
-  try { await navigator.clipboard.writeText(t); say('コピーした', true); }
-  catch { $('out').select(); document.execCommand('copy'); say('コピーした', true); }
-};
-</script>
-</body>
-</html>
+  if (!t) return say('先に変換してください', false);
+  try { await navigator.clipboard.writeText(t); say('コピーしました', true); }
+  catch { $('out').select(); document.execCommand('copy'); say('コピーしました', true); }

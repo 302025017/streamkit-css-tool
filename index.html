@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StreamKit CSS 置換ツール</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1c1e21;--card:#fff;--bd:#d0d5dd;--ac:#5865f2;--mut:#667085}
+@media (prefers-color-scheme:dark){:root{--bg:#1e1f22;--fg:#e8e9ea;--card:#2b2d31;--bd:#3f4147;--mut:#9aa0a6}}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 16px;background:var(--bg);color:var(--fg);font-family:system-ui,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:760px;margin:0 auto}
+h1{font-size:1.3rem;margin:0 0 4px}
+p.sub{color:var(--mut);margin:0 0 20px;font-size:.9rem}
+label{display:block;font-weight:600;font-size:.9rem;margin:16px 0 6px}
+textarea,input{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg);font:inherit;font-size:.85rem}
+textarea{min-height:180px;font-family:ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+.row{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+button{padding:10px 18px;border:0;border-radius:8px;background:var(--ac);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button.sec{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
+#msg{margin-top:12px;font-size:.85rem;min-height:1.2em}
+.ok{color:#2e9e5b}.err{color:#d93025}
+</style>
+</head>
+<body>
+<main>
+<h1>StreamKit CSS 置換ツール</h1>
+<p class="sub">元のCSSを貼って、新しいユーザーIDと画像URLを入れるだけ。古いIDとURLは自動で検出して全部置き換える。</p>
+
+<label for="css">修正前のCSS（全体）</label>
+<textarea id="css" placeholder=":root { --img-stand-url-123...: url(&quot;...&quot;); } ..."></textarea>
+
+<label for="uid">新しいユーザーID</label>
+<input id="uid" inputmode="numeric" placeholder="例: 123456789012345678">
+
+<label for="url">新しい画像URL</label>
+<input id="url" placeholder="https://cdn.discordapp.com/attachments/...">
+
+<div class="row">
+  <button id="run">変換</button>
+  <button id="copy" class="sec">結果をコピー</button>
+</div>
+<div id="msg"></div>
+
+<label for="out">修正後のCSS</label>
+<textarea id="out" readonly></textarea>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const say = (t, ok) => { $('msg').textContent = t; $('msg').className = ok ? 'ok' : 'err'; };
+
+$('run').onclick = () => {
+  const css = $('css').value;
+  const newId = $('uid').value.trim();
+  const newUrl = $('url').value.trim();
+
+  if (!css) return say('CSSを貼ってくれ', false);
+  if (!/^\d{17,20}$/.test(newId)) return say('ユーザーIDは17〜20桁の数字で入れてくれ', false);
+  if (!/^https?:\/\//.test(newUrl)) return say('画像URLは http(s):// から始めてくれ', false);
+  if (/["\\\s]/.test(newUrl)) return say('画像URLに使えない文字（引用符・空白など）が入ってる', false);
+
+  // 古いIDを検出（変数名 or avatars/ 部分から）
+  const idMatch = css.match(/--img-(?:stand|mouth)-url-(\d{17,20})/) || css.match(/avatars\/(\d{17,20})/);
+  if (!idMatch) return say('CSSから古いユーザーIDを検出できなかった', false);
+  const oldId = idMatch[1];
+
+  // 古い画像URLを検出（--img-stand-url の url("...") 部分）
+  const urlRe = new RegExp('(--img-stand-url-' + oldId + '\\s*:\\s*url\\(\\s*["\']?)([^"\')]*)(["\']?\\s*\\))');
+  const urlMatch = css.match(urlRe);
+
+  let result = css.split(oldId).join(newId);
+  let urlNote = '';
+  if (urlMatch && urlMatch[2]) {
+    result = result.replace(
+      new RegExp('(--img-stand-url-' + newId + '\\s*:\\s*url\\(\\s*["\']?)[^"\')]*(["\']?\\s*\\))'),
+      (_, a, b) => a + newUrl + b
+    );
+  } else {
+    urlNote = '（画像URLの行が見つからなかったからIDだけ置換した）';
+  }
+
+  $('out').value = result;
+  const n = css.split(oldId).length - 1;
+  say(`${oldId} → ${newId}：${n}箇所を置換した ${urlNote}`, !urlNote);
+};
+
+$('copy').onclick = async () => {
+  const t = $('out').value;
+  if (!t) return say('先に変換してくれ', false);
+  try { await navigator.clipboard.writeText(t); say('コピーした', true); }
+  catch { $('out').select(); document.execCommand('copy'); say('コピーした', true); }
+};
+</script>
+</body>
+</html>

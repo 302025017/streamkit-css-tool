@@ -17,6 +17,9 @@ textarea,input{width:100%;padding:10px;border:1px solid var(--bd);border-radius:
 input:disabled{opacity:.5}
 label.keep{display:inline-flex;align-items:center;gap:6px;font-weight:400;font-size:.85rem;margin:6px 0 0;cursor:pointer}
 label.keep input{width:auto;margin:0}
+.opt{font-weight:400;color:var(--mut);font-size:.8rem}
+#cands{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+#cands button{padding:6px 10px;font-size:.8rem;font-weight:400;font-family:ui-monospace,Menlo,Consolas,monospace}
 textarea{min-height:180px;font-family:ui-monospace,Menlo,Consolas,monospace;resize:vertical}
 .row{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
 button{padding:10px 18px;border:0;border-radius:8px;background:var(--ac);color:#fff;font:inherit;font-weight:600;cursor:pointer}
@@ -32,6 +35,10 @@ button.sec{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
 
 <label for="css">修正前のCSS（全体）</label>
 <textarea id="css" placeholder=":root { --img-stand-url-123...: url(&quot;...&quot;); } ..."></textarea>
+
+<label for="oldId">古いユーザーID <span class="opt">（任意：自動で見つからない時だけ入力）</span></label>
+<input id="oldId" inputmode="numeric" placeholder="空欄なら自動検出">
+<div id="cands"></div>
 
 <label for="uid">新しいユーザーID</label>
 <input id="uid" inputmode="numeric" placeholder="例: 123456789012345678">
@@ -61,6 +68,47 @@ $('keepUrl').onchange = () => syncKeep($('keepUrl'), $('url'));
 syncKeep($('keepId'), $('uid'));
 syncKeep($('keepUrl'), $('url'));
 
+// 古いIDの検出：①手入力 → ②既知の書き方 → ③17〜20桁の数字をすべて拾う
+const ID_PATTERNS = [
+  /--img-(?:stand|mouth)-url-(\d{17,20})(?!\d)/,
+  /avatars(?:\/|%2F)(\d{17,20})(?!\d)/i,
+  /data-user-?id\s*[~|^$*]?=\s*["']?(\d{17,20})(?!\d)/i,
+  /data-reactid\s*[~|^$*]?=\s*["'][^"']*?(\d{17,20})(?!\d)/i,
+  /\[\s*src\s*[~|^$*]?=\s*["'][^"']*?(\d{17,20})(?!\d)/i,
+  /--[\w-]*?(\d{17,20})(?!\d)/,
+];
+function detectOldId(css) {
+  const manual = $('oldId').value.trim();
+  if (manual) {
+    if (!/^\d{17,20}$/.test(manual)) return { err: '古いユーザーIDは17〜20桁の数字で入れてください', cands: [] };
+    if (!new RegExp('(?<!\\d)' + manual + '(?!\\d)').test(css)) return { err: `入力した古いID ${manual} がCSS内に見つかりません`, cands: [] };
+    return { id: manual };
+  }
+  for (const re of ID_PATTERNS) {
+    const m = css.match(re);
+    if (m) return { id: m[1] };
+  }
+  // 画像添付URL（attachments/チャンネルID/ファイルID）の数字は除外して数える
+  const text = css.replace(/attachments\/\d+\/\d+/gi, '');
+  const freq = new Map();
+  for (const m of text.matchAll(/(?<!\d)\d{17,20}(?!\d)/g)) freq.set(m[0], (freq.get(m[0]) || 0) + 1);
+  const cands = [...freq.entries()].sort((a, b) => b[1] - a[1]);
+  if (cands.length === 1) return { id: cands[0][0] };
+  return { cands };
+}
+function showCands(cands) {
+  const box = $('cands');
+  box.innerHTML = '';
+  for (const [id, n] of cands) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'sec';
+    b.textContent = `${id}（${n}回）`;
+    b.onclick = () => { $('oldId').value = id; box.innerHTML = ''; $('run').click(); };
+    box.appendChild(b);
+  }
+}
+
 $('run').onclick = () => {
   const css = $('css').value;
   const keepId = $('keepId').checked;
@@ -76,17 +124,25 @@ $('run').onclick = () => {
     if (/["\\\s]/.test(newUrl)) return say('画像URLに使えない文字（引用符・空白など）が入っています', false);
   }
 
-  // 古いIDを検出（変数名 or avatars/ 部分から）
-  const idMatch = css.match(/--img-(?:stand|mouth)-url-(\d{17,20})/) || css.match(/avatars\/(\d{17,20})/);
-  if (!idMatch) return say('CSSから古いユーザーIDを検出できませんでした', false);
-  const oldId = idMatch[1];
+  $('cands').innerHTML = '';
+  const det = detectOldId(css);
+  if (!det.id) {
+    if (det.cands.length) {
+      showCands(det.cands);
+      return say('古いユーザーIDの候補が複数あります。下のボタンから選ぶか、直接入力してください', false);
+    }
+    return say(det.err || 'CSSから古いユーザーIDを検出できませんでした。「古いユーザーID」欄に入力してください', false);
+  }
+  const oldId = det.id;
   const newId = keepId ? oldId : newIdIn;
 
-  let result = keepId ? css : css.split(oldId).join(newId);
+  const idRe = new RegExp('(?<!\\d)' + oldId + '(?!\\d)', 'g');
+  const count = (css.match(idRe) || []).length;
+  let result = keepId ? css : css.replace(idRe, newId);
   const parts = [];
   let ok = true;
 
-  if (!keepId) parts.push(`ID ${oldId} → ${newId}：${css.split(oldId).length - 1}箇所を置換しました`);
+  if (!keepId) parts.push(`ID ${oldId} → ${newId}：${count}箇所を置換しました`);
 
   if (!keepUrl) {
     // 画像URLを置換（--img-stand-url の url("...") 部分）

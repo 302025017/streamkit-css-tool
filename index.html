@@ -18,8 +18,8 @@ input:disabled{opacity:.5}
 label.keep{display:inline-flex;align-items:center;gap:6px;font-weight:400;font-size:.85rem;margin:6px 0 0;cursor:pointer}
 label.keep input{width:auto;margin:0}
 .opt{font-weight:400;color:var(--mut);font-size:.8rem}
-#cands{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-#cands button{padding:6px 10px;font-size:.8rem;font-weight:400;font-family:ui-monospace,Menlo,Consolas,monospace}
+.cands{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.cands button{padding:6px 10px;font-size:.8rem;font-weight:400;font-family:ui-monospace,Menlo,Consolas,monospace;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 textarea{min-height:180px;font-family:ui-monospace,Menlo,Consolas,monospace;resize:vertical}
 .row{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
 button{padding:10px 18px;border:0;border-radius:8px;background:var(--ac);color:#fff;font:inherit;font-weight:600;cursor:pointer}
@@ -38,7 +38,7 @@ button.sec{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
 
 <label for="oldId">古いユーザーID <span class="opt">（任意：自動で見つからない時だけ入力）</span></label>
 <input id="oldId" inputmode="numeric" placeholder="空欄なら自動検出">
-<div id="cands"></div>
+<div id="cands" class="cands"></div>
 
 <label for="uid">新しいユーザーID</label>
 <input id="uid" inputmode="numeric" placeholder="例: 123456789012345678">
@@ -47,6 +47,10 @@ button.sec{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
 <label for="url">新しい画像URL</label>
 <input id="url" placeholder="https://cdn.discordapp.com/attachments/...">
 <label class="keep"><input type="checkbox" id="keepUrl"> そのままにする</label>
+
+<label for="oldUrl">古い画像URL <span class="opt">（任意：自動で見つからない時だけ入力）</span></label>
+<input id="oldUrl" placeholder="空欄なら自動検出">
+<div id="urlCands" class="cands"></div>
 
 <div class="row">
   <button id="run">変換</button>
@@ -62,11 +66,11 @@ button.sec{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
 const $ = id => document.getElementById(id);
 const say = (t, ok) => { $('msg').textContent = t; $('msg').className = ok ? 'ok' : 'err'; };
 
-const syncKeep = (box, input) => { input.disabled = box.checked; };
-$('keepId').onchange = () => syncKeep($('keepId'), $('uid'));
-$('keepUrl').onchange = () => syncKeep($('keepUrl'), $('url'));
-syncKeep($('keepId'), $('uid'));
-syncKeep($('keepUrl'), $('url'));
+const syncKeep = (box, ...inputs) => { for (const i of inputs) i.disabled = box.checked; };
+const syncAll = () => { syncKeep($('keepId'), $('uid')); syncKeep($('keepUrl'), $('url'), $('oldUrl')); };
+$('keepId').onchange = syncAll;
+$('keepUrl').onchange = syncAll;
+syncAll();
 
 // 古いIDの検出：①手入力 → ②既知の書き方 → ③17〜20桁の数字をすべて拾う
 const ID_PATTERNS = [
@@ -96,15 +100,47 @@ function detectOldId(css) {
   if (cands.length === 1) return { id: cands[0][0] };
   return { cands };
 }
-function showCands(cands) {
-  const box = $('cands');
+// 古い画像URLの検出：①手入力 → ②--img-stand-url 系の変数 → ③url(...) の中身をすべて拾う
+const URL_IN = '\\s*url\\(\\s*["\']?([^"\')\\s]+)["\']?\\s*\\)';
+const isSkipUrl = u =>
+  /\/(?:embed\/)?avatars\//i.test(u) ||                 // Discordのアイコン画像
+  /\.(?:woff2?|ttf|otf|eot)(?:[?#]|$)/i.test(u) ||       // フォント
+  /fonts\.(?:googleapis|gstatic)\.com/i.test(u);
+function detectOldUrl(css, id) {
+  const manual = $('oldUrl').value.trim();
+  if (manual) {
+    if (!css.includes(manual)) return { err: '入力した古い画像URLがCSS内に見つかりません', cands: [] };
+    return { url: manual };
+  }
+  const tries = [
+    new RegExp('--img-stand-url-' + id + '\\s*:' + URL_IN),
+    new RegExp('--img-stand-url[\\w-]*\\s*:' + URL_IN),
+  ];
+  for (const re of tries) {
+    const m = css.match(re);
+    if (m) return { url: m[1] };
+  }
+  const freq = new Map();
+  for (const m of css.matchAll(new RegExp(URL_IN, 'g'))) {
+    const u = m[1];
+    if (!/^https?:\/\//i.test(u) || isSkipUrl(u)) continue;
+    freq.set(u, (freq.get(u) || 0) + 1);
+  }
+  const cands = [...freq.entries()].sort((a, b) => b[1] - a[1]);
+  if (cands.length === 1) return { url: cands[0][0] };
+  return { cands };
+}
+
+function showCands(boxId, inputId, cands) {
+  const box = $(boxId);
   box.innerHTML = '';
-  for (const [id, n] of cands) {
+  for (const [val, n] of cands) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'sec';
-    b.textContent = `${id}（${n}回）`;
-    b.onclick = () => { $('oldId').value = id; box.innerHTML = ''; $('run').click(); };
+    b.textContent = `${val}（${n}回）`;
+    b.title = val;
+    b.onclick = () => { $(inputId).value = val; box.innerHTML = ''; $('run').click(); };
     box.appendChild(b);
   }
 }
@@ -125,10 +161,11 @@ $('run').onclick = () => {
   }
 
   $('cands').innerHTML = '';
+  $('urlCands').innerHTML = '';
   const det = detectOldId(css);
   if (!det.id) {
     if (det.cands.length) {
-      showCands(det.cands);
+      showCands('cands', 'oldId', det.cands);
       return say('古いユーザーIDの候補が複数あります。下のボタンから選ぶか、直接入力してください', false);
     }
     return say(det.err || 'CSSから古いユーザーIDを検出できませんでした。「古いユーザーID」欄に入力してください', false);
@@ -145,15 +182,23 @@ $('run').onclick = () => {
   if (!keepId) parts.push(`ID ${oldId} → ${newId}：${count}箇所を置換しました`);
 
   if (!keepUrl) {
-    // 画像URLを置換（--img-stand-url の url("...") 部分）
-    const urlRe = new RegExp('(--img-stand-url-' + newId + '\\s*:\\s*url\\(\\s*["\']?)([^"\')]*)(["\']?\\s*\\))');
-    const urlMatch = result.match(urlRe);
-    if (urlMatch && urlMatch[2]) {
-      result = result.replace(urlRe, (_, a, _old, b) => a + newUrl + b);
-      parts.push('画像URLを置換しました');
+    // 手入力された古いURLは元のCSS基準なので、ID置換後の結果と元CSSの両方で探す
+    const uDet = detectOldUrl(result, newId);
+    let oldUrl = uDet.url;
+    if (!oldUrl && $('oldUrl').value.trim() && css.includes($('oldUrl').value.trim())) {
+      oldUrl = $('oldUrl').value.trim().replace(idRe, newId);
+    }
+    if (oldUrl && result.includes(oldUrl)) {
+      const n = result.split(oldUrl).length - 1;
+      result = result.split(oldUrl).join(newUrl);
+      parts.push(`画像URLを${n}箇所置換しました`);
+    } else if (uDet.cands && uDet.cands.length) {
+      ok = false;
+      showCands('urlCands', 'oldUrl', uDet.cands);
+      parts.push('画像URLの候補が複数あります。下のボタンから選ぶか、「古い画像URL」欄に入力してください');
     } else {
       ok = false;
-      parts.push('画像URLの行が見つからなかったため置換できませんでした');
+      parts.push(uDet.err || '画像URLが見つかりませんでした。「古い画像URL」欄に入力してください');
     }
   }
 

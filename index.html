@@ -14,6 +14,9 @@ h1{font-size:1.3rem;margin:0 0 4px}
 p.sub{color:var(--mut);margin:0 0 20px;font-size:.9rem}
 label{display:block;font-weight:600;font-size:.9rem;margin:16px 0 6px}
 textarea,input{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg);font:inherit;font-size:.85rem}
+input:disabled{opacity:.5}
+label.keep{display:inline-flex;align-items:center;gap:6px;font-weight:400;font-size:.85rem;margin:6px 0 0;cursor:pointer}
+label.keep input{width:auto;margin:0}
 textarea{min-height:180px;font-family:ui-monospace,Menlo,Consolas,monospace;resize:vertical}
 .row{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
 button{padding:10px 18px;border:0;border-radius:8px;background:var(--ac);color:#fff;font:inherit;font-weight:600;cursor:pointer}
@@ -32,9 +35,11 @@ button.sec{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
 
 <label for="uid">新しいユーザーID</label>
 <input id="uid" inputmode="numeric" placeholder="例: 123456789012345678">
+<label class="keep"><input type="checkbox" id="keepId"> そのままにする</label>
 
 <label for="url">新しい画像URL</label>
 <input id="url" placeholder="https://cdn.discordapp.com/attachments/...">
+<label class="keep"><input type="checkbox" id="keepUrl"> そのままにする</label>
 
 <div class="row">
   <button id="run">変換</button>
@@ -50,39 +55,54 @@ button.sec{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
 const $ = id => document.getElementById(id);
 const say = (t, ok) => { $('msg').textContent = t; $('msg').className = ok ? 'ok' : 'err'; };
 
+const syncKeep = (box, input) => { input.disabled = box.checked; };
+$('keepId').onchange = () => syncKeep($('keepId'), $('uid'));
+$('keepUrl').onchange = () => syncKeep($('keepUrl'), $('url'));
+syncKeep($('keepId'), $('uid'));
+syncKeep($('keepUrl'), $('url'));
+
 $('run').onclick = () => {
   const css = $('css').value;
-  const newId = $('uid').value.trim();
+  const keepId = $('keepId').checked;
+  const keepUrl = $('keepUrl').checked;
+  const newIdIn = $('uid').value.trim();
   const newUrl = $('url').value.trim();
 
   if (!css) return say('CSSを貼ってください', false);
-  if (!/^\d{17,20}$/.test(newId)) return say('ユーザーIDは17〜20桁の数字で入れてください', false);
-  if (!/^https?:\/\//.test(newUrl)) return say('画像URLは http(s):// から始めてください', false);
-  if (/["\\\s]/.test(newUrl)) return say('画像URLに使えない文字（引用符・空白など）が入っています', false);
+  if (keepId && keepUrl) return say('ユーザーIDと画像URLの両方が「そのまま」になっています', false);
+  if (!keepId && !/^\d{17,20}$/.test(newIdIn)) return say('ユーザーIDは17〜20桁の数字で入れてください', false);
+  if (!keepUrl) {
+    if (!/^https?:\/\//.test(newUrl)) return say('画像URLは http(s):// から始めてください', false);
+    if (/["\\\s]/.test(newUrl)) return say('画像URLに使えない文字（引用符・空白など）が入っています', false);
+  }
 
   // 古いIDを検出（変数名 or avatars/ 部分から）
   const idMatch = css.match(/--img-(?:stand|mouth)-url-(\d{17,20})/) || css.match(/avatars\/(\d{17,20})/);
   if (!idMatch) return say('CSSから古いユーザーIDを検出できませんでした', false);
   const oldId = idMatch[1];
+  const newId = keepId ? oldId : newIdIn;
 
-  // 古い画像URLを検出（--img-stand-url の url("...") 部分）
-  const urlRe = new RegExp('(--img-stand-url-' + oldId + '\\s*:\\s*url\\(\\s*["\']?)([^"\')]*)(["\']?\\s*\\))');
-  const urlMatch = css.match(urlRe);
+  let result = keepId ? css : css.split(oldId).join(newId);
+  const parts = [];
+  let ok = true;
 
-  let result = css.split(oldId).join(newId);
-  let urlNote = '';
-  if (urlMatch && urlMatch[2]) {
-    result = result.replace(
-      new RegExp('(--img-stand-url-' + newId + '\\s*:\\s*url\\(\\s*["\']?)[^"\')]*(["\']?\\s*\\))'),
-      (_, a, b) => a + newUrl + b
-    );
-  } else {
-    urlNote = '（画像URLの行が見つからなかったためIDだけ置換しました）';
+  if (!keepId) parts.push(`ID ${oldId} → ${newId}：${css.split(oldId).length - 1}箇所を置換しました`);
+
+  if (!keepUrl) {
+    // 画像URLを置換（--img-stand-url の url("...") 部分）
+    const urlRe = new RegExp('(--img-stand-url-' + newId + '\\s*:\\s*url\\(\\s*["\']?)([^"\')]*)(["\']?\\s*\\))');
+    const urlMatch = result.match(urlRe);
+    if (urlMatch && urlMatch[2]) {
+      result = result.replace(urlRe, (_, a, _old, b) => a + newUrl + b);
+      parts.push('画像URLを置換しました');
+    } else {
+      ok = false;
+      parts.push('画像URLの行が見つからなかったため置換できませんでした');
+    }
   }
 
   $('out').value = result;
-  const n = css.split(oldId).length - 1;
-  say(`${oldId} → ${newId}：${n}箇所を置換しました ${urlNote}`, !urlNote);
+  say(parts.join(' ／ '), ok);
 };
 
 $('copy').onclick = async () => {
